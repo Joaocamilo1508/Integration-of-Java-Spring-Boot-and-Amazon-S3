@@ -7,7 +7,7 @@ URL pré-assinada com validade de 15 minutos.
 
 #
 ```bash
-***Atenção:*** a API externa é utilizada para geração de documentos em modo offline. A geração de um PDF
+Atenção:a API externa é utilizada para geração de documentos em modo offline. A geração de um PDF
 não significa que o boleto foi registrado em uma instituição financeira, nem que está apto para liquidação
 bancária.
 ```
