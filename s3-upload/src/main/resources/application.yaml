@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: s3-upload
+
+aws:
+  s3:
+    bucket-name: # add bucket name
+    region: # add bucket region
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+external:
+  ticket-api:
+    base-url: http://localhost:8000
