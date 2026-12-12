@@ -17,14 +17,14 @@ bancária.
 
 | | |
 |:---|:---|
-| 1. [Visão geral](#visão-geral) | 9. [Como executar](#como-executar) |
-| 2. [Arquitetura](#arquitetura) | 10. [Endpoints](#endpoints) |
-| 3. [Tecnologias](#tecnologias) | 11. [Exemplos de uso](#exemplos-de-uso) |
-| 4. [Pré-requisitos](#pré-requisitos) | 12. [Testes](#testes) |
-| 5. [Configuração Docker](#configuração-docker) | 13. [Tratamento de erros](#tratamento-de-erros) |
-| 6. [Configuração AWS](#configuração-aws) | 14. [Segurança](#segurança) |
-| 7. [Configuração do projeto](#configuração-do-projeto) | 15. [Melhorias futuras](#melhorias-futuras) |
-| 8. [Instalação](#instalação) | |
+| 1. [Visão geral] | 9. [Como executar] |
+| 2. [Arquitetura] | 10. [Endpoints] |
+| 3. [Tecnologias] | 11. [Exemplos de uso] |
+| 4. [Pré-requisitos] | 12. [Testes] |
+| 5. [Configuração Docker] | 13. [Tratamento de erros] |
+| 6. [Configuração AWS] | 14. [Segurança] |
+| 7. [Configuração do projeto] | 15. [Melhorias futuras] |
+| 8. [Instalação] | |
 
 #
 ***1. Visão geral***
@@ -166,3 +166,344 @@ Exemplo de payload:
 ```
 A resposta bem-sucedida contém informações do boleto e o campo pdf_base64. A aplicação Java usa
 esse conteúdo para reconstruir o arquivo binário.
+
+#
+***6. Preparar a AWS e o bucket S3***
+
+6.1. Criar o bucket
+1. Acesse o Console AWS.
+2. Abra Amazon S3 e selecione Create bucket.
+3. Informe um nome globalmente único. Neste projeto foi utilizado ***spring-java-file-storage***.
+4. Selecione a região 
+***us-east-2 (US East - Ohio)*** .
+5. Mantenha o bloqueio de acesso público habilitado.
+6. Conclua a criação
+
+Se o nome já estiver ocupado globalmente, escolha outro e atualize a configuração da aplicação e a
+política IAM.
+
+6.2. Criar uma identidade IAM
+
+Não utilize as credenciais root da AWS na aplicação. Crie uma identidade dedicada, por exemplo
+***spring-boot-s3-user*** , ou utilize uma role adequada ao ambiente de execução.
+
+No IAM:
+
+1. Abra Users.
+2. Crie o usuário dedicado, caso esteja utilizando credenciais programáticas locais.
+3. Crie uma política restrita ao bucket.
+4. Associe a política à identidade.
+
+
+6.3. Política de acesso
+
+Exemplo de política para o bucket deste projeto:
+
+```bash
+{
+
+  "Version": "2012-10-17",
+  "Statement": [
+  {
+    "Sid": "AllowObjectUploadAndRead",
+    "Effect": "Allow",
+    "Action": ["s3:PutObject", "s3:GetObject"],
+    "Resource": "arn:aws:s3:::spring-java-file-storage/*"
+  }
+  ]
+}
+```
+
+- s3:PutObject : permite enviar objetos.
+- s3:GetObject : permite acessar objetos e utilizar o fluxo de URLs pré-assinadas.
+
+Não é necessário conceder ***s3:ListAllMyBuckets*** para o fluxo de upload e download deste projeto.
+
+6.4. Manter o bucket privado
+
+O bucket não precisa ser público. A aplicação gera URLs pré-assinadas que autorizam acesso temporário
+ao objeto.
+
+#
+***7. Configurar credenciais AWS localmente***
+
+Com o AWS CLI instalado, execute:
+
+```bash
+aws configure
+```
+
+Informe os dados da identidade IAM:
+
+```bash
+AWS Access Key ID: SUA_ACCESS_KEY
+AWS Secret Access Key: SUA_SECRET_KEY
+Default region name: us-east-2
+Default output format: json
+```
+
+Valide a identidade:
+
+```bash
+aws sts get-caller-identity
+```
+
+
+7.1. Testar o upload antes de iniciar o Java
+
+Crie um arquivo:
+
+```bash
+"Teste de upload para o S3" | Out-File -Encoding ascii teste.txt
+```
+
+Envie-o:
+
+```bash
+aws s3api put-object `
+  --bucket spring-java-file-storage `
+  --key teste.txt `--body .\teste.txt `
+  --region us-east-2
+```
+
+Opcionalmente, verifique o objeto:
+
+```bash
+aws s3api head-object `
+  --bucket spring-java-file-storage `
+  --key teste.txt `
+  --region us-east-2
+```
+
+#
+***8. Configurar e executar a aplicação Java***
+
+8.1. Clonar o repositório
+
+```bash
+git clone URL_DO_REPOSITORIO
+cd NOME_DO_PROJETO
+```
+
+8.2. Configurar ***application.yaml***
+
+```bash
+external:
+  ticket-api:
+    base-url: http://localhost:8000
+aws:
+  s3:
+    bucket-name: spring-java-file-storage
+```
+
+
+A região deve estar configurada no código de criação do ***S3Client*** e do ***S3Presigner*** , ou por
+configuração equivalente. Neste projeto, a região utilizada é 
+***us-east-2*** .
+
+Não coloque Access Key ou Secret Key no YAML. Utilize o perfil AWS do CLI ou outro mecanismo seguro
+suportado pelo SDK.
+
+8.3. Compilar e executar os testes
+```bash
+.\gradlew.bat clean build
+```
+
+8.4. Iniciar a aplicação
+
+```bash
+.\gradlew.bat bootRun
+```
+
+Os exemplos deste documento consideram a aplicação na porta padrão ***8080*** .
+
+#
+***9. Consumir o endpoint***
+
+A aplicação disponibiliza:
+
+```bash
+POST http://localhost:8080/api/files/upload
+Content-Type: application/json
+```
+
+Exemplo de corpo:
+
+```bash
+{
+  "bank": "banco_brasil",
+  "template": "moderno",
+  "data": {
+    "agencia": "3073",
+    "conta_corrente": "12345678",
+    "convenio": "1234567",
+    "carteira": "18",
+    "nosso_numero": "1042",
+    "numero_documento": "NF-2027-0042",
+    "valor": 1279.50,
+    "data_vencimento": "2027-09-10",
+    "cedente": "Empresa Exemplo LTDA",
+    "documento_cedente": "11222333000181",
+    "sacado": "Maria Aparecida",
+    "sacado_documento": "52998224725",
+    "sacado_endereco": "Rua Presidente Kennedy, 126A",
+    "instrucoes": ["Multa de 2% após vencimento"],
+    "chave_pix": "11222333000181",
+    "logo_empresa": "EXEMPLO",
+    "cor_marca": "1B4F8A",
+    "rodape_contato": "financeiro@exemplo.com.br"
+  }
+}
+```
+
+9.1. Swagger da aplicação
+
+Acesse ***http://localhost:8080/swagger-ui/index.html***.
+
+Localize ***POST /api/files/upload***, clique em Try it out, informe o JSON e execute.
+
+#
+***10. Entender a resposta***
+
+Exemplo de resposta HTTP 200:
+
+```bash
+{
+  "fileName": "ticket.pdf",
+  "objectKey": "ff3f74bd-73a9-4fe1-aadf-3437ec487aaa-ticket.pdf",
+  "url": "https://spring-java-file-storage.s3.us-east-2.amazonaws.com/...",
+  "expiresInMinutes": 15
+}
+```
+<img width="682" height="192" alt="image" src="https://github.com/user-attachments/assets/92799ee0-c44a-4a2a-950d-5412271400e0" />
+
+O ***FileUploadService*** decodifica o Base64 e gera uma chave com UUID, evitando colisões entre
+arquivos com o mesmo nome. O ***S3StorageService*** usa essa chave para armazenar o objeto.
+
+A URL é assinada para uma operação ***GetObject*** e expira em 15 minutos. O objeto continua no bucket
+depois da expiração; somente o link deixa de funcionar. Uma nova URL pode ser gerada a partir do
+***objectKey***.
+
+Trate a URL como uma credencial temporária: não publique o link completo em logs, commits ou
+mensagens públicas.
+
+#
+***11. Estrutura e responsabilidades***
+
+<img width="655" height="262" alt="image" src="https://github.com/user-attachments/assets/7de33cb0-90b0-43e9-a99b-b94686892db0" />
+
+
+11.1. Caminho dos DTOs
+
+<img width="657" height="56" alt="image" src="https://github.com/user-attachments/assets/a0cbe0c4-2697-412a-9bce-34127be9ded2" />
+
+A transformação da resposta externa fica concentrada no mapper, reduzindo o acoplamento entre o
+contrato da API externa e o serviço de armazenamento.
+
+#
+***12. Testes automatizados***
+
+JUnit 5 e Mockito são utilizados para testar os componentes isoladamente, simulando dependências
+externas. Os testes unitários não precisam chamar a FastAPI real nem realizar operações reais no S3.
+
+Classes testadas:
+
+- ***TicketUploadApiTest***
+- ***TicketClientTest***
+- ***TicketServiceTest***
+- ***FileUploadServiceTest***
+- ***S3StorageServiceTest***
+
+Execute todos os testes:
+
+```bash
+.\gradlew.bat test
+```
+
+Execute uma classe específica:
+
+```bash
+.\gradlew.bat test --tests "*TicketServiceTest"
+```
+
+Relatório de execução:
+
+```bash
+build/reports/tests/test/index.html
+```
+
+#
+***13. Segurança e boas práticas***
+
+- Nunca versione Access Keys ou Secret Keys.
+- Não utilize o usuário root da AWS na aplicação.
+- Mantenha o bloqueio de acesso público do bucket.
+- Restrinja as permissões IAM ao bucket e às operações necessárias.
+- Não exponha URLs pré-assinadas em logs ou repositórios.
+- Defina uma expiração adequada para os links temporários.
+- Evite registrar dados pessoais ou financeiros.
+- Utilize perfis, variáveis de ambiente ou roles para fornecer credenciais.
+- Considere políticas de retenção e remoção dos documentos.
+
+#
+***14. Solução de problemas***
+
+Container não inicia ou porta 8000 não responde
+
+```bash
+docker ps -a
+docker logs cobranca-api
+Test-NetConnection localhost -Port 8000
+```
+
+Se o container já existir e estiver parado:
+
+```bash
+docker start cobranca-api
+```
+
+Erro de conexão com a API externa. Confira a URL:
+
+```bash
+external:
+ticket-api:
+base-url: http://localhost:8000
+```
+
+Confirme também o método ***POST*** e o caminho ***/api/render/boleto*** .
+
+Erro de acesso ao S3 
+
+Confira nome do bucket, região, credenciais e política IAM. Comandos úteis:
+
+```bash
+aws sts get-caller-identity
+aws s3api head-bucket --bucket spring-java-file-storage --region us-east-2
+```
+
+URL pré-assinada não abre
+
+Verifique se o link expirou, se o objeto existe, se a região está correta e se a identidade que assinou a
+URL ainda possui permissão para 
+***GetObject*** .
+
+#
+***15. Melhorias futuras***
+
+- Padronizar o tratamento de erros da API externa e da AWS.
+- Adicionar validações com Bean Validation.
+- Configurar timeouts e retry para chamadas HTTP.
+- Implementar logs estruturados e rastreabilidade.
+- Adicionar métricas e monitoramento.
+- Criar testes de integração em ambientes controlados.
+- Implementar processamento assíncrono para cenários de maior volume.
+- Definir políticas de retenção e lifecycle para objetos no S3.
+
+#
+***Considerações finais***
+
+O projeto demonstra um fluxo backend completo de integração entre Java, Spring Boot, serviços HTTP e
+armazenamento em nuvem. A separação de responsabilidades facilita a manutenção, a evolução e os
+testes de cada componente.
+
+
